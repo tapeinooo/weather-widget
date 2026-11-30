@@ -5,7 +5,6 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- アプリ自身の更新（設定画面のボタンから、GitHub のリリースを入れる） -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- ウィジェットのタップで開く Yahoo!天気 が入っているかを調べるため -->
     <queries>
@@ -44,9 +43,15 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/weather_widget_info" />
         </receiver>
-        <!-- アプリの更新を入れた結果を受け取る -->
-        <receiver
-            android:name=".UpdateReceiver"
-            android:exported="false" />
+        <!-- アプリの更新：落とした APK を端末のインストール画面に渡す -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.update"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/update_paths" />
+        </provider>
     </application>
 </manifest>

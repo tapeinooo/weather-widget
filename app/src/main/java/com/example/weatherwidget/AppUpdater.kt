@@ -1,12 +1,10 @@
 package com.example.weatherwidget
 
-import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInstaller
 import android.os.Build
 import android.util.Log
+import androidx.core.content.FileProvider
 import androidx.work.WorkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -18,7 +16,7 @@ import java.net.URL
 
 /**
  * アプリ自身の更新（設定画面の「更新を確認」から）。GitHub の最新リリース（タグ「v1.22」など。タグは versionName と同じにする決まり）を見て、
- * 今の版より新しければ添付の APK を落として、Android の PackageInstaller で入れる。確認画面が要るときはそのまま出す。
+ * 今の版より新しければ添付の APK を落として中身を確かめ、端末のインストール画面に渡す。
  */
 object AppUpdater {
     private const val TAG = "AppUpdater"
@@ -93,14 +91,20 @@ object AppUpdater {
         return message
     }
 
-    private suspend fun install(context: Context, release: Release): String = withContext(Dispatchers.IO) {
-        val file = File(context.cacheDir, "update.apk")
-        val conn = open(release.apkUrl)
-        try {
-            if (conn.responseCode != HttpURLConnection.HTTP_OK) throw IOException("ダウンロード：HTTP ${conn.responseCode}")
-            conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-        } finally {
-            conn.disconnect()
+    private suspend fun install(context: Context, release: Release): String {
+        val file = withContext(Dispatchers.IO) {
+            // 端末のインストール画面に渡すので、FileProvider で渡せる場所（cache/update/）に落とす
+            val dir = File(context.cacheDir, "update").apply { mkdirs() }
+            dir.listFiles()?.forEach { it.delete() }
+            val file = File(dir, "tapei-weather-${release.version}.apk")
+            val conn = open(release.apkUrl)
+            try {
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) throw IOException("ダウンロード：HTTP ${conn.responseCode}")
+                conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+            } finally {
+                conn.disconnect()
+            }
+            file
         }
 
         // 入れる前に中身を確かめる（古い APK が添付されていると、入れても版が上がらない）
@@ -115,50 +119,13 @@ object AppUpdater {
         val oldCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installed.longVersionCode else installed.versionCode.toLong()
         if (newCode <= oldCode) throw IOException("${release.tag} の APK の中身が新しくありません（版番号 $newCode）")
 
-        val installer = pm.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
-            setAppPackageName(context.packageName)
-            // このアプリ自身が前に入れた版なら、確認なしで入れられる（Android 12 以降）
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
-            }
-        }
-        val sessionId = installer.createSession(params)
-        installer.openSession(sessionId).use { session ->
-            file.inputStream().use { input ->
-                session.openWrite("app.apk", 0, file.length()).use { out ->
-                    input.copyTo(out)
-                    session.fsync(out)
-                }
-            }
-            // 結果を受け取る。システムが中身を書き込むので、Android 12 以降は MUTABLE にする
-            val intent = Intent(context, UpdateReceiver::class.java)
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
-            session.commit(PendingIntent.getBroadcast(context, sessionId, intent, flags).intentSender)
-        }
-        file.delete()
-        "${release.tag} を入れています…"
-    }
-}
-
-/** 入れた結果を受け取る。確認画面が要るときは開く（ボタンを押した直後で、設定画面が見えている）。 */
-class UpdateReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
-        val prefs = context.applicationContext.getSharedPreferences("app_update", Context.MODE_PRIVATE)
-        when (status) {
-            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
-                @Suppress("DEPRECATION")
-                val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
-                runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-                    .onFailure { prefs.edit().putString("status", "確認画面を開けませんでした：${it.message}").apply() }
-            }
-            PackageInstaller.STATUS_SUCCESS -> prefs.edit().putString("status", "更新しました").apply()
-            else -> {
-                val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "状態 $status"
-                prefs.edit().putString("status", "更新できませんでした：$message").apply()
-            }
-        }
+        // 端末のインストール画面（ブラウザから落とした APK を入れるときと同じもの）で入れる。
+        // PackageInstaller を直接使うと、HyperOS では「Permission denied」で止められた
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.update", file)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+        return "${release.tag} のインストール画面を開きました"
     }
 }
