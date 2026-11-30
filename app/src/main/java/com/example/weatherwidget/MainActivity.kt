@@ -223,7 +223,7 @@ private fun SettingsScreen() {
             steps = (WeatherStore.MAX_SCALE - WeatherStore.MIN_SCALE) / 5 - 1,
         )
         Text(
-            "100% はウィジェットの幅と高さに収まるいちばん大きい大きさです。小さくしたいときに下げてください。端末の文字サイズの設定には左右されません。",
+            "日付・アイコン・気温は、列の幅と高さに入る大きさまで大きくなります（それより上げても変わりません）。月が付く日付だけは少し小さくなります。端末の文字サイズの設定には左右されません。",
             style = MaterialTheme.typography.bodySmall,
         )
         OutlinedButton(onClick = { textScale = 100; applyDisplay() }) { Text("100% に戻す") }

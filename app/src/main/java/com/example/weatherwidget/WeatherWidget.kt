@@ -96,6 +96,13 @@ private enum class DayKind { RED, BLUE }
 /** 「後」の矢印の大きさ（アイコンを 1 として）。 */
 private const val ICON_ARROW = 0.32f
 
+/** 気温の数字とアイコンの大きさ（unit を 1 として。列の幅に入る大きさまで）。 */
+private const val TEMP_SCALE = 1.8f
+private const val ICON_SCALE = 1.9f
+
+/** 月を付けるのは、ページの左端の日と1日。 */
+private fun withMonth(date: LocalDate, leftmost: Boolean): Boolean = leftmost || date.dayOfMonth == 1
+
 /** 長さを測るための筆（大きさは比だけ使うので何でもよい）。 */
 private val MEASURE = android.graphics.Paint().apply { textSize = 100f }
 
@@ -240,7 +247,7 @@ object WidgetRenderer {
         val date = runCatching { LocalDate.parse(day.date) }.getOrNull()
         // 月は1日と、ページの左端の日にだけ付ける（それ以外は日にちだけ）
         val dateText = SpannableStringBuilder(
-            date?.let { if (it.dayOfMonth == 1 || showMonth) "${it.monthValue}/${it.dayOfMonth}" else "${it.dayOfMonth}" } ?: day.date,
+            date?.let { if (withMonth(it, showMonth)) "${it.monthValue}/${it.dayOfMonth}" else "${it.dayOfMonth}" } ?: day.date,
         )
         // 日・祝日は赤、土は青（曜日の漢字の色と、その日の列の背景のうっすらした色）
         val kind = when {
@@ -275,7 +282,7 @@ object WidgetRenderer {
         rv.setTextViewText(R.id.day_date, dateText)
         // 過ぎた日（観測の結果）は日付を少し暗くする
         rv.setTextColor(R.id.day_date, if (day.observed) GRAY else WHITE)
-        rv.setTextViewTextSize(R.id.day_date, TypedValue.COMPLEX_UNIT_PX, m.datePx)
+        rv.setTextViewTextSize(R.id.day_date, TypedValue.COMPLEX_UNIT_PX, if (date != null && withMonth(date, showMonth)) m.monthDatePx else m.datePx)
 
         val icons = day.icons
         val iconPx = m.iconPx
@@ -336,8 +343,8 @@ object WidgetRenderer {
      */
     class Metrics(
         val unit: Float, val density: Float, val compact: Boolean,
-        /** 日付・気温の文字と、アイコンの大きさ（画素）。全部の日で同じ。 */
-        val datePx: Float, val tempPx: Float, val iconPx: Int,
+        /** 日付・気温の文字と、アイコンの大きさ（画素）。全部の日で同じ（月が付く日付だけ monthDatePx）。 */
+        val datePx: Float, val monthDatePx: Float, val tempPx: Float, val iconPx: Int,
     ) {
         /** 上下の余白。 */
         fun padding(): Int = dp(PADDING_DP)
@@ -374,23 +381,44 @@ object WidgetRenderer {
         // 日付・アイコン・気温は、それぞれ列の幅に入る最大の大きさ（全部の日でそろえる）。
         // 日の枠の左右のすきま（1dp ずつ）を除き、端末ごとの字体の違いの分に 3% 余裕を見る
         val room = (columnWidth - 2f) / 1.03f
-        val days = forecast?.days.orEmpty()
-        // どの日もページの左端（月が付く）になりうるので、月を付けた形で測る
-        val dates = days.mapNotNull { d -> runCatching { LocalDate.parse(d.date) }.getOrNull()?.let { dateLabel(it, true) } }
-            .ifEmpty { listOf("12/28(水)") }
-        val temps = days.map { tempLabel(it) }.ifEmpty { listOf("20 / 10") }
-        var dateDp = room / widest(dates)
-        var tempDp = room / widest(temps)
-        var iconDp = room / (2f + ICON_ARROW) // アイコン2つと、あいだの矢印
-        var unit = dateDp / DATE_SCALE // 地名・降水確率・左右の矢印の大きさの元
-        // 縦に入りきらなければ全部を同じ割合で縮める。行の高さは文字の大きさの 1.25 倍、アイコンは 1.1 倍、
-        // 日付とアイコンのあいだに 0.4。1行分のときは地名と降水確率の行がない
-        val need = 1.25f * dateDp + 0.4f * unit + 1.1f * iconDp + 1.25f * tempDp +
-            (if (compact) 0f else (1.15f * 1.4f + 0.3f) * unit + 1.25f * unit)
+        val parsed = forecast?.days.orEmpty().mapNotNull { d -> runCatching { LocalDate.parse(d.date) }.getOrNull() }
+        val plainDates = parsed.map { dateLabel(it, false) }.ifEmpty { listOf("28(水)") }
+        val monthDates = parsed.map { dateLabel(it, true) }.ifEmpty { listOf("12/28(水)") }
+        val temps = forecast?.days.orEmpty().map { tempLabel(it) }.ifEmpty { listOf("20 / 10") }
+        // 設定の大きさ。100% は、月が付いた「11/1 (日)」ほどが列に入る大きさが元
+        val requested = (columnWidth - 2f) / (4.15f * DATE_SCALE * 1.03f) * store.textScale / 100f
+        val dateCap = room / widest(plainDates)
+        val monthDateCap = room / widest(monthDates)
+        val tempCap = room / widest(temps)
+        val iconCap = room / (2f + ICON_ARROW) // アイコン2つと、あいだの矢印
+        // 元の大きさ b のときの大きさ。それぞれ列の幅に入る大きさまで（全部の日でそろえる）。
+        // 日付は月の付かない日の長さで決め、月が付く日（ページの左端と1日）だけ、入る大きさまで縮める
+        class Sizes(b: Float) {
+            val date = minOf(b * DATE_SCALE, dateCap)
+            val monthDate = minOf(date, monthDateCap)
+            val temp = minOf(b * TEMP_SCALE, tempCap)
+            val icon = minOf(b * ICON_SCALE, iconCap)
+            val unit = date / DATE_SCALE // 地名・降水確率・左右の矢印の大きさの元
+            // 縦に要る高さ。行の高さは文字の大きさの 1.25 倍、アイコンは 1.1 倍、日付とアイコンのあいだに 0.4。
+            // 1行分のときは地名と降水確率の行がない
+            val need = 1.25f * date + 0.4f * unit + 1.1f * icon + 1.25f * temp +
+                (if (compact) 0f else (1.15f * 1.4f + 0.3f) * unit + 1.25f * unit)
+        }
         val avail = height - PADDING_DP * 2 - 2f // 2dp は日ごとの枠の上下の余白
-        // 100% がちょうど収まる大きさ。設定はそれより小さくするときだけ使う
-        val f = minOf(1f, avail / need) * store.textScale / 100f
-        dateDp *= f; tempDp *= f; iconDp *= f; unit *= f
+        // 縦に入りきらなければ、入るところまで元の大きさを下げる（どれも元の大きさとともに大きくなるので、
+        // 設定を上げて小さくなるものは出ない）
+        var sizes = Sizes(requested)
+        if (sizes.need > avail) {
+            var lo = 0f
+            var hi = requested
+            repeat(24) { val mid = (lo + hi) / 2; if (Sizes(mid).need <= avail) lo = mid else hi = mid }
+            sizes = Sizes(lo)
+        }
+        val dateDp = sizes.date
+        val monthDateDp = sizes.monthDate
+        val tempDp = sizes.temp
+        val iconDp = sizes.icon
+        val unit = sizes.unit
         if (why != null) {
             val sizes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 @Suppress("DEPRECATION")
@@ -410,7 +438,10 @@ object WidgetRenderer {
             state.edit().putString(SIZE_LOG_KEY, log.joinToString("\n")).apply()
         }
         val density = context.resources.displayMetrics.density
-        return Metrics(unit, density, compact, dateDp * density, tempDp * density, (iconDp * density).toInt().coerceAtLeast(1))
+        return Metrics(
+            unit, density, compact, dateDp * density, monthDateDp * density, tempDp * density,
+            (iconDp * density).toInt().coerceAtLeast(1),
+        )
     }
 
     private fun ids(context: Context, manager: AppWidgetManager): IntArray =
