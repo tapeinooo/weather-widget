@@ -106,6 +106,9 @@ private fun withMonth(date: LocalDate, leftmost: Boolean): Boolean = leftmost ||
 /** 長さを測るための筆（大きさは比だけ使うので何でもよい）。 */
 private val MEASURE = android.graphics.Paint().apply { textSize = 100f }
 
+/** 1行の高さ（文字の大きさを 1 として。TextView が上下の余白を含めて取る高さ）。 */
+private val LINE: Float = MEASURE.fontMetrics.let { it.bottom - it.top } / MEASURE.textSize
+
 /** いちばん長い文字の長さ（文字の大きさを 1 として）。 */
 private fun widest(texts: List<String>): Float = texts.maxOf { MEASURE.measureText(it) / MEASURE.textSize }
 
@@ -114,7 +117,7 @@ private fun dateLabel(date: LocalDate, withMonth: Boolean): String =
     (if (withMonth) "${date.monthValue}/${date.dayOfMonth}" else "${date.dayOfMonth}") +
         "(${date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.JAPAN)})"
 
-private fun tempLabel(day: DayForecast): String = "${day.max ?: "--"} / ${day.min ?: "--"}"
+private fun tempLabel(day: DayForecast): String = "${day.max ?: "--"}/${day.min ?: "--"}"
 
 object WidgetRenderer {
     private const val YAHOO_WEATHER = "jp.co.yahoo.android.weather.type1"
@@ -303,7 +306,7 @@ object WidgetRenderer {
 
         val temps = SpannableStringBuilder()
             .append("${day.max ?: "--"}", ForegroundColorSpan(RED), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            .append(" / ")
+            .append("/") // 幅を節約するため空白を入れない（色で分かれる）
             .append("${day.min ?: "--"}", ForegroundColorSpan(BLUE), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         rv.setTextViewText(R.id.day_temps, temps)
         // ℃ をなくした分、数字を大きくする
@@ -390,7 +393,7 @@ object WidgetRenderer {
         val parsed = forecast?.days.orEmpty().mapNotNull { d -> runCatching { LocalDate.parse(d.date) }.getOrNull() }
         val plainDates = parsed.map { dateLabel(it, false) }.ifEmpty { listOf("28(水)") }
         val monthDates = parsed.map { dateLabel(it, true) }.ifEmpty { listOf("12/28(水)") }
-        val temps = forecast?.days.orEmpty().map { tempLabel(it) }.ifEmpty { listOf("20 / 10") }
+        val temps = forecast?.days.orEmpty().map { tempLabel(it) }.ifEmpty { listOf("20/10") }
         // 設定の大きさ。100% は、月が付いた「11/1 (日)」ほどが列に入る大きさが元
         val requested = (columnWidth - 2f) / (4.15f * DATE_SCALE * 1.03f) * store.textScale / 100f
         val dateCap = room / widest(plainDates)
@@ -405,10 +408,9 @@ object WidgetRenderer {
             val temp = minOf(b * TEMP_SCALE, tempCap)
             val icon = minOf(b * ICON_SCALE, iconCap)
             val unit = date / DATE_SCALE // 地名・降水確率・左右の矢印の大きさの元
-            // 縦に要る高さ。行の高さは文字の大きさの 1.25 倍、アイコンは 1.1 倍、日付とアイコンのあいだに 0.4。
-            // 1行分のときは地名と降水確率の行がない
-            val need = 1.25f * date + 0.4f * unit + 1.1f * icon + 1.25f * temp +
-                (if (compact) 0f else (1.15f * 1.4f + 0.3f) * unit + 1.25f * unit)
+            // 縦に要る高さ（日付・アイコン・気温の行。行の高さは実際の字体の値）。1行分のときは地名と降水確率の行がない
+            val need = LINE * date + icon + LINE * temp +
+                (if (compact) 0f else (1.15f * 1.4f + 0.3f) * unit + LINE * unit)
         }
         val avail = height - PADDING_DP * 2 - 2f // 2dp は日ごとの枠の上下の余白
         // 縦に入りきらなければ、入るところまで元の大きさを下げる（どれも元の大きさとともに大きくなるので、
