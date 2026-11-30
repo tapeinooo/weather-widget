@@ -15,6 +15,7 @@
         android:id="@+id/day_date"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:gravity="center"
         android:singleLine="true"
         android:textSize="11dp" />
 

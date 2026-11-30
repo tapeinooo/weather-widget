@@ -283,6 +283,9 @@ object WidgetRenderer {
         // 過ぎた日（観測の結果）は日付を少し暗くする
         rv.setTextColor(R.id.day_date, if (day.observed) GRAY else WHITE)
         rv.setTextViewTextSize(R.id.day_date, TypedValue.COMPLEX_UNIT_PX, if (date != null && withMonth(date, showMonth)) m.monthDatePx else m.datePx)
+        // 日付の行の高さは全部の列で同じにする（月が付いて小さい日付も、その行の真ん中に置く）。
+        // そうしないと、その列だけアイコンと気温が上にずれ、背景の枠の高さもそろわない
+        rv.setInt(R.id.day_date, "setHeight", m.dateLinePx)
 
         val icons = day.icons
         val iconPx = m.iconPx
@@ -346,6 +349,9 @@ object WidgetRenderer {
         /** 日付・気温の文字と、アイコンの大きさ（画素）。全部の日で同じ（月が付く日付だけ monthDatePx）。 */
         val datePx: Float, val monthDatePx: Float, val tempPx: Float, val iconPx: Int,
     ) {
+        /** 日付の行の高さ（画素）。いちばん大きい日付の文字の高さ（上下の余白を含む）。 */
+        val dateLinePx: Int = android.graphics.Paint().apply { textSize = datePx }.fontMetricsInt.let { it.bottom - it.top + 1 }
+
         /** 上下の余白。 */
         fun padding(): Int = dp(PADDING_DP)
 
