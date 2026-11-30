@@ -48,6 +48,8 @@ object AppUpdater {
     /** 最後の結果（入れたあとの失敗など、画面の外で起きたことも含む）。 */
     fun status(context: Context): String? = prefs(context).getString(KEY_STATUS, null)
 
+    fun clearStatus(context: Context) = prefs(context).edit().remove(KEY_STATUS).apply()
+
     private fun setStatus(context: Context, text: String) = prefs(context).edit().putString(KEY_STATUS, text).apply()
 
     private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

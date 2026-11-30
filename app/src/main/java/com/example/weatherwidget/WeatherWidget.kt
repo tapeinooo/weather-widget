@@ -31,7 +31,8 @@ class WeatherWidgetReceiver : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
-            // 新しい版を入れたら、ウィジェットを新しい版で作り直す
+            // 新しい版を入れたら、ウィジェットを新しい版で作り直す。前の版の更新の結果（「〜を入れています…」など）は消す
+            AppUpdater.clearStatus(context)
             WidgetRenderer.updateAll(context, "新しい版")
             return
         }
